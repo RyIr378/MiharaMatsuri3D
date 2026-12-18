@@ -1,0 +1,30 @@
+{
+ "source": "国土地理院 全国最新写真（シームレス）",
+ "url": "https://maps.gsi.go.jp/development/ichiran.html#seamlessphoto",
+ "base": {
+  "file": "photo.jpg",
+  "rect": [
+   -1577.22,
+   -1718.47,
+   1546.68,
+   1046.88
+  ],
+  "size": [
+   3170,
+   2825
+  ]
+ },
+ "core": {
+  "file": "photo-core.jpg",
+  "rect": [
+   -700.16,
+   -720.4,
+   520.33,
+   420.47
+  ],
+  "size": [
+   2477,
+   2331
+  ]
+ }
+}

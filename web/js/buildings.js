@@ -1,3 +1,4 @@
+import { PHOTO_GLSL, addPhotoUniforms } from './photo.js';
 // Buildings of the real town (国土地理院の建物の形) as a stylised city model, in one draw call:
 //  - small wooden houses (普通建物): walls up to the eaves, gable or hip roofs of kawara tiles or metal with
 //    eaves overhang, fascia and ridge tiles; the roof is fitted to the oriented bounding box and clipped to
@@ -116,9 +117,10 @@ function uniqueFootprints(rings, heights) {
 // ---------------------------------------------------------------------------------------------- shader
 const VERT_PARS = /* glsl */`
 attribute vec3 aBw; attribute vec4 aBp; attribute vec3 aBc;
-varying vec3 vBw; flat varying vec4 vBp; flat varying vec3 vBc;`;
+varying vec3 vBw; flat varying vec4 vBp; flat varying vec3 vBc; varying vec2 vPW;`;
 const FRAG_PARS = /* glsl */`
-uniform float uNight;
+uniform float uNight; varying vec2 vPW;
+${PHOTO_GLSL}
 varying vec3 vBw; flat varying vec4 vBp; flat varying vec3 vBc;   // flat: per-face constants must not wobble (hashes)
 float bHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec3 bLin(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
@@ -158,6 +160,7 @@ vec3 bEmit = vec3(0.0);
       float j = 1.0 - smoothstep(0.03, 0.03 + max(dd.x, dd.y), min(d.x, d.y));
       alb *= 1.0 - 0.07 * j * bFade(max(dd.x, dd.y), 3.0);
     }
+    if (gl_FrontFacing && uPhotoOn > 0.5) alb = mix(alb, photoAt(vPW), 0.8);   // the real roof colour from the aerial photo
   } else if (st == 5.0) {
     // plain surfaces (parapet caps, penthouses, posts, balconies, fascia)
   } else if (st == 6.0) {
@@ -249,14 +252,14 @@ function buildingMaterial(THREE) {
   const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
   m.userData.uNight = uNight;
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uNight = uNight;
+    sh.uniforms.uNight = uNight; addPhotoUniforms(sh);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT_PARS)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvBw = aBw; vBp = aBp; vBc = aBc;');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvBw = aBw; vBp = aBp; vBc = aBc; vPW = (modelMatrix * vec4(transformed, 1.0)).xz * vec2(1.0, -1.0);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG_PARS)
       .replace('#include <color_fragment>', FRAG_MAIN)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += bEmit;');
   };
-  m.customProgramCacheKey = () => 'mihara-buildings-1';
+  m.customProgramCacheKey = () => 'mihara-buildings-2';
   return m;
 }
 

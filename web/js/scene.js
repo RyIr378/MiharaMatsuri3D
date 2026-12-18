@@ -3,6 +3,7 @@
 // World axes: X = east, Y = up, Z = south (so north is -Z).
 import * as THREE from '../vendor/three/build/three.module.min.js';
 import { makeBuildings, setBuildingsNight } from './buildings.js';
+import { photoUniforms, PHOTO_GLSL, addPhotoUniforms } from './photo.js';
 
 export const LEVELS = [
   { max: 1, name: 'すいている', color: '#2fb36d' },
@@ -32,6 +33,7 @@ export class MapScene {
     this.buildDensity(); this.buildPeople(); this.buildLabels();
     this.overlay = new THREE.Group(); this.scene.add(this.overlay);
     this.fx = this.buildFireworks();
+    this.photoOn = true; this.loadPhoto();
     this.resize(); window.addEventListener('resize', () => this.resize());
     this.applyView();
     this.clock = new THREE.Clock();
@@ -53,10 +55,18 @@ export class MapScene {
       pos.set([x, h, -y], k * 3);
       const c = v === -32768 ? land : land.clone().lerp(hill, Math.min(1, Math.max(0, (h - 6) / 40)));
       col.set([c.r, c.g, c.b], k * 3);
-      if (i < d.w - 1 && j < d.h - 1) idx.push(k, k + d.w, k + 1, k + 1, k + d.w, k + d.w + 1);
+      if (i < d.w - 1 && j < d.h - 1) idx.push(k, k + 1, k + d.w, k + 1, k + d.w + 1, k + d.w);   // counter-clockwise seen from above
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
-    this.terrain = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })); this.scene.add(this.terrain);
+    const tm = new THREE.MeshLambertMaterial({ vertexColors: true }); this.terrainNight = { value: 0 };
+    tm.onBeforeCompile = (sh) => {                         // ground = aerial photo when the photo layer is on
+      addPhotoUniforms(sh); sh.uniforms.uNightT = this.terrainNight;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vPW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvPW = (modelMatrix * vec4(transformed, 1.0)).xz * vec2(1.0, -1.0);');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vPW; uniform float uNightT;\n${PHOTO_GLSL}`)
+        .replace('#include <color_fragment>', '#include <color_fragment>\nif (uPhotoOn > 0.5) diffuseColor.rgb = photoAt(vPW) * (1.0 - 0.45 * uNightT);');
+    };
+    tm.customProgramCacheKey = () => 'mihara-terrain-photo';
+    this.terrain = new THREE.Mesh(g, tm); this.scene.add(this.terrain);
     const big = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000), new THREE.MeshLambertMaterial({ color: '#a9cde6' }));
     big.rotation.x = -Math.PI / 2; big.position.y = -1.2; this.scene.add(big); this.seaPlane = big;
   }
@@ -110,7 +120,7 @@ export class MapScene {
   buildRail() {
     const out = { pos: [], idx: [] };
     for (const r of this.city.rail) { const pts = []; for (let i = 0; i < r.length; i += 2) pts.push([r[i] / 10, r[i + 1] / 10]); this.ribbon(pts, 3.2, 0.3, out); }
-    const m = this.mesh(out, new THREE.MeshLambertMaterial({ color: '#b9b4ad' })); this.scene.add(m);
+    const m = this.mesh(out, new THREE.MeshLambertMaterial({ color: '#b9b4ad' })); this.scene.add(m); this.rail = m;
   }
   // -------------------------------------------------------------- density: colour band on the road + a "wall" whose height is the density
   buildDensity() {
@@ -192,12 +202,32 @@ export class MapScene {
     const out = { pos: [], idx: [] }; for (const e of edges) this.ribbon(this.net.geom[e], w ? w(e) : this.net.w[e], lift, out);
     const m = this.mesh(out, new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: opacity >= 1 })); m.renderOrder = 2; if (name) m.name = name; return m;
   }
+  // -------------------------------------------------------------- aerial photo (ground and roofs)
+  async loadPhoto() {
+    try {
+      const meta = await (await fetch('data/mihara/photo.json')).json(), loader = new THREE.TextureLoader(), an = this.renderer.capabilities.getMaxAnisotropy();
+      const load = (f) => new Promise((res, rej) => loader.load(`data/mihara/${f}`, (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(8, an); res(t); }, undefined, rej));
+      const [base, core] = await Promise.all([load(meta.base.file), load(meta.core.file)]);
+      photoUniforms.uPhotoBase.value = base; photoUniforms.uPhotoCore.value = core;
+      photoUniforms.uRectBase.value = meta.base.rect; photoUniforms.uRectCore.value = meta.core.rect;
+      this.photoMeta = meta; this.setPhoto(this.photoOn);
+    } catch (e) { console.warn('aerial photo not available', e); this.setPhoto(false); }
+  }
+  setPhoto(on) {
+    this.photoOn = on; const ready = !!photoUniforms.uPhotoBase.value; const use = on && ready;
+    photoUniforms.uPhotoOn.value = use ? 1 : 0;
+    this.roads.visible = !use; this.water.visible = !use; if (this.rail) this.rail.visible = !use;
+    this.overlay.traverse((o) => { if (o.userData.fade) { o.material.transparent = true; o.material.opacity = use ? o.userData.fade : 1; o.material.depthWrite = !use; } });
+    this.dirty = true;
+  }
   showScenario(info) {
     const g = this.clearGroup('scenario'); this.clearLabels('venue');
     const L = info.layers || {};
-    if (L.carFree?.length) g.add(this.edgeRibbons(L.carFree, '#ffe9c4', null, 0.16));
-    if (L.course?.length) g.add(this.edgeRibbons(L.course, '#f2a65a', (e) => Math.max(2, this.net.w[e] * 0.45), 0.2));
-    if (L.fire?.length) g.add(this.edgeRibbons(L.fire, '#bfe3f7', null, 0.18));
+    const fade = (m, a) => { m.userData.fade = a; return m; };
+    if (L.carFree?.length) g.add(fade(this.edgeRibbons(L.carFree, '#ffe9c4', null, 0.16), 0.35));
+    if (L.course?.length) g.add(fade(this.edgeRibbons(L.course, '#f2a65a', (e) => Math.max(2, this.net.w[e] * 0.45), 0.2), 0.75));
+    if (L.fire?.length) g.add(fade(this.edgeRibbons(L.fire, '#bfe3f7', null, 0.18), 0.55));
+    this.setPhoto(this.photoOn);
     if (L.stalls?.length) g.add(this.stallMeshes(L.stalls));
     for (const v of info.venues) if (v.kind === 'venue') this.addLabel(v.name, v.x, v.y, 'lbl lbl-venue', 14, 'venue');
   }
@@ -349,7 +379,7 @@ export class MapScene {
     const ang = Math.PI * Math.max(0, Math.min(1, (h - rise) / (set - rise)));
     this.sun.position.set(-Math.cos(ang) * 900, 250 + Math.sin(ang) * 900, 300);
     this.sun.color.set(dusk > 0.3 ? '#ffc58f' : '#fff4e0');
-    this.dirty = true; this.night = 1 - day; setBuildingsNight(this.buildings, this.night); this.bandMat.uniforms.uNight.value = this.night; this.wallMat.uniforms.uNight.value = this.night;
+    this.dirty = true; this.night = 1 - day; if (this.terrainNight) this.terrainNight.value = this.night; setBuildingsNight(this.buildings, this.night); this.bandMat.uniforms.uNight.value = this.night; this.wallMat.uniforms.uNight.value = this.night;
   }
   // -------------------------------------------------------------- camera (game-like: pan, turn, tilt, zoom)
   resize() { const w = innerWidth, h = innerHeight; this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.dirty = true; }

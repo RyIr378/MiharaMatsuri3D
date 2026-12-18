@@ -107,7 +107,7 @@ $('time').addEventListener('input', () => { dragTime = true; $('clock').textCont
 $('time').addEventListener('change', () => { dragTime = false; setPlaying(false); worker.postMessage({ type: 'seek', t: cur.start + $('time').value / 1000 * (cur.end - cur.start) }); });
 $('visRange').addEventListener('input', () => { const v = +$('visRange').value; $('visN').textContent = `${(v / 10000).toFixed(v % 10000 ? 1 : 0)}万人`; });
 $('visRange').addEventListener('change', () => { cur.total = +$('visRange').value; setPlaying(false); worker.postMessage({ type: 'total', total: cur.total }); worker.postMessage({ type: 'restart' }); });
-document.querySelector('.show').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on')); if (b.id === 'tgWall') scene.setWalls(b.classList.contains('on')); if (b.id === 'tgPeople' && lastFrame) scene.setPeople(lastFrame.pos, b.classList.contains('on') ? lastFrame.n : 0); };
+document.querySelector('.show').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; b.classList.toggle('on'); b.setAttribute('aria-pressed', b.classList.contains('on')); if (b.id === 'tgWall') scene.setWalls(b.classList.contains('on')); if (b.id === 'tgPhoto') scene.setPhoto(b.classList.contains('on')); if (b.id === 'tgPeople' && lastFrame) scene.setPeople(lastFrame.pos, b.classList.contains('on') ? lastFrame.n : 0); };
 const VIEWS = { top: { pitch: 1.5, dist: 1500 }, tilt: { pitch: 0.85, dist: 900 }, eye: { pitch: 0.16, dist: 60 } };
 document.querySelector('.views').onclick = (e) => { const b = e.target.closest('button'); if (b) Object.assign(scene.goal, VIEWS[b.dataset.view]); };
 $('compass').onclick = () => { scene.goal.yaw = Math.round(scene.goal.yaw / (2 * Math.PI)) * 2 * Math.PI; };
@@ -308,7 +308,7 @@ function renderData() {
   const simCol = lastFrame && cur.id === 'holiday';
   const rows = city.counts.map((c, i) => `<tr><td>${NUMS[i]} ${c.name}</td><td>${num(c.weekday[6])}</td><td>${num(c.holiday[6])}</td>${simCol ? `<td>${num(lastFrame.counts[i])}</td>` : ''}</tr>`).join('');
   $('dataBody').innerHTML = `<h2>データ</h2>
-  <section><h3>この地図と計算に使っている実際のデータ</h3><div class="src">${city.meta.sources.map((s) => `<div><b>${s.name}</b>${dataUse(s.name, st, pop, old)}<br><a href="${s.url}" target="_blank" rel="noopener">${s.url}</a></div>`).join('')}</div></section>
+  <section><h3>この地図と計算に使っている実際のデータ</h3><div class="src">${[...city.meta.sources, { name: '国土地理院 全国最新写真（シームレス）', url: 'https://maps.gsi.go.jp/development/ichiran.html#seamlessphoto' }].map((s) => `<div><b>${s.name}</b>${dataUse(s.name, st, pop, old)}<br><a href="${s.url}" target="_blank" rel="noopener">${s.url}</a></div>`).join('')}</div></section>
   <section><h3>地図に重ねる</h3><div class="layerbtns">
     <button data-layer="counts" class="${layers.counts ? 'on' : ''}">市の通行量（16地点）</button>
     <button data-layer="pop" class="${layers.pop ? 'on' : ''}">住んでいる人（250m・高齢者の割合）</button>
@@ -338,6 +338,7 @@ function dataUse(name, st, pop, old) {
   if (name.includes('標高')) return '地形（北側の山、港の低い土地）と、建物・道の高さの基準に使っています。';
   if (name.includes('国勢調査')) return `250mメッシュ ${city.pop250.length}区画に ${num(pop)}人（65歳以上 ${num(old)}人、${Math.round(old / pop * 100)}%）。歩いて来る人の出発地と、歩くのがゆっくりな人の割合に使っています。`;
   if (name.includes('人流オープンデータ')) return `1kmメッシュ ${city.flow1km.length}区画 × 2019〜2021年の各月・平日/休日・昼/深夜の滞在人口。`;
+  if (name.includes('全国最新写真')) return '航空写真（約1m／駅まわりは約0.5m）を、地面と屋根に貼っています。右下の「写真」で地図の表示に切り替えられます。';
   if (name.includes('三原市')) return '16地点の歩行者・自転車の数（平成26年〜令和2年、平日と休日）。ふだんの休日の計算を合わせるのに使っています。';
   return '';
 }
