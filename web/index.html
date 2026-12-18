@@ -10,36 +10,45 @@
 <canvas id="map" aria-label="三原駅まわりの3D地図"></canvas>
 <div id="labels"></div>
 
-<!-- 上：題名と祭りの選択 -->
-<header id="top">
-  <div class="title glass-solid">
+<!-- 上：題名・祭りの選択・方位 -->
+<header id="top" class="enter" style="--d:0">
+  <div class="title chip glass rim">
     <b>三原まつり 人の流れシミュレーター</b>
     <small>実際の地図・道幅・人口のデータで計算</small>
   </div>
-  <nav id="scenes" class="seg glass" aria-label="祭りをえらぶ"></nav>
+  <nav id="scenes" class="seg glass rim" aria-label="祭りをえらぶ"><i class="ind"></i></nav>
   <div class="topright">
-    <button id="btnData" class="glass pill">データ</button>
-    <button id="btnHelp" class="glass pill">使い方</button>
+    <button id="compass" class="round glass rim" title="北を上にする" aria-label="北を上にする"><svg viewBox="0 0 30 30"><path d="M15 3 20 16 15 14 10 16Z" fill="#e5484d"/><path d="M15 27 20 14 15 16 10 14Z" fill="currentColor" opacity=".55"/></svg><span>北</span></button>
+    <button id="btnData" class="pill glass rim">データ</button>
+    <button id="btnHelp" class="pill glass rim">使い方</button>
   </div>
 </header>
 
-<!-- 左：いまの混み具合 -->
-<aside id="left" class="panel glass-solid">
-  <h2>いまの混み具合</h2>
-  <ul id="legend" class="legend"></ul>
-  <div class="stats">
-    <div><span>会場にいる人</span><b id="stPeople">—</b></div>
-    <div><span>駅で待つ人</span><b id="stQueue">—</b></div>
-    <div><span>いちばん混んだ所</span><b id="stMax">—</b></div>
+<!-- 左：いまの混み具合と人数 -->
+<div id="leftcol" class="enter from-left" style="--d:1">
+  <aside id="left" class="panel rim">
+    <h2>いまの混み具合</h2>
+    <ul id="legend" class="legend"></ul>
+    <div class="stats">
+      <div><span>会場にいる人</span><b><em id="stPeople">0</em><small>人</small></b></div>
+      <div><span>駅で待つ人</span><b><em id="stQueue">0</em><small>人</small></b></div>
+      <div><span>いちばん混んだ所</span><b><em id="stMax">0.0</em><small>人/㎡</small></b></div>
+    </div>
+    <h3>混んでいる場所</h3>
+    <ol id="hotList" class="hot"><li class="muted">まだありません</li></ol>
+  </aside>
+  <div id="visitors" class="panel rim">
+    <div class="vrow"><span>来る人の数</span><b id="visN">6万人</b></div>
+    <input id="visRange" type="range" min="10000" max="150000" step="5000" value="60000" aria-label="来る人の数">
+    <small id="visNote"></small>
   </div>
-  <h3>混んでいる場所</h3>
-  <ol id="hotList" class="hot"><li class="muted">まだありません</li></ol>
-</aside>
+</div>
 
 <!-- 右：道具箱 -->
-<aside id="right" class="panel">
-  <div class="dock glass">
+<div id="rightcol" class="enter from-right" style="--d:2">
+  <div class="dock panel rim">
     <h2>道具箱</h2>
+    <button class="tool on" data-tool=""><i class="ic ic-hand"></i><span>地図を動かす</span></button>
     <button class="tool" data-tool="guard"><i class="ic ic-guard"></i><span>警備員を置く</span></button>
     <button class="tool" data-tool="arrow"><i class="ic ic-arrow"></i><span>誘導の矢印</span></button>
     <button class="tool" data-tool="close"><i class="ic ic-close"></i><span>通行止め</span></button>
@@ -48,61 +57,58 @@
     <div class="row2"><button id="btnUndo" class="small">ひとつ戻す</button><button id="btnClear" class="small">ぜんぶ消す</button></div>
     <p id="planCount" class="muted">まだ何も置いていません</p>
   </div>
-  <button id="btnPropose" class="primary">おまかせ提案</button>
-  <button id="btnCompare" class="secondary glass">対策の前と後を比べる</button>
+  <button id="btnSuggest" class="secondary rim">おすすめの置き場所</button>
+  <button id="btnPropose" class="primary rim rim-strong">おまかせ提案</button>
+  <button id="btnCompare" class="secondary rim">対策の前と後を比べる</button>
+</div>
+
+<!-- おすすめ -->
+<aside id="suggest" class="sheet-side panel rim" hidden>
+  <button class="x" data-close="suggest" aria-label="閉じる">×</button>
+  <h2>おすすめの置き場所</h2>
+  <p class="muted" id="sugNote">対策なしで1回計算して、危なくなった所から順に並べています。地図の半透明の見本を押しても置けます。</p>
+  <ol id="sugList" class="sug"></ol>
+  <div class="actions"><button class="plain" data-close="suggest">閉じる</button><button id="sugAll" class="primary rim rim-strong">ぜんぶ置く</button></div>
 </aside>
 
 <!-- 下：時間 -->
-<footer id="bottom" class="glass-solid">
+<footer id="bottom" class="panel rim enter from-bottom" style="--d:3">
   <button id="btnPlay" class="play" aria-label="再生"><i></i></button>
   <div class="clock"><b id="clock">16:00</b><small id="clockNote">開始前</small></div>
   <div class="timeline">
     <input id="time" type="range" min="0" max="1000" value="0" aria-label="時刻">
     <div id="events" class="events"></div>
   </div>
-  <div class="speeds seg">
-    <button data-speed="30">ゆっくり</button><button data-speed="90" class="on">ふつう</button><button data-speed="300">はやい</button>
-  </div>
-  <div class="show seg">
+  <div class="speeds seg"><i class="ind"></i><button data-speed="30">ゆっくり</button><button data-speed="90" class="on">ふつう</button><button data-speed="300">はやい</button></div>
+  <div class="show seg2">
     <button id="tgWall" class="on" aria-pressed="true" title="混み具合を高さでも見せる">高さ</button><button id="tgPeople" class="on" aria-pressed="true" title="人を表示（1人の形＝8人）">人</button>
   </div>
-  <div class="views">
-    <button data-view="top" title="上から">上から</button><button data-view="tilt" title="ななめ">ななめ</button><button data-view="eye" title="人の目線">人の目線</button>
-  </div>
+  <div class="views seg2"><button data-view="top">上から</button><button data-view="tilt">ななめ</button><button data-view="eye">人の目線</button></div>
 </footer>
 
-<!-- 人数 -->
-<div id="visitors" class="glass-solid">
-  <span>来る人の数</span><b id="visN">6万人</b>
-  <input id="visRange" type="range" min="10000" max="150000" step="5000" value="60000">
-  <small id="visNote">想定。会場の配置と時間は画面左上の説明を見てください</small>
-</div>
+<div id="hint" class="hint" hidden><span id="hintText"></span><button id="hintEnd">おわる</button></div>
+<div id="toast" class="toast" hidden></div>
+<div id="progress" class="progress panel rim" hidden><div class="orb"></div><b id="progLabel">計算中</b><div class="bar"><i id="progBar"></i></div></div>
 
-<div id="hint" class="hint" hidden></div>
-<div id="progress" class="progress glass-solid" hidden><b id="progLabel">計算中</b><div class="bar"><i id="progBar"></i></div></div>
+<div id="modal" class="modal" hidden><div class="sheet panel rim" role="dialog" aria-modal="true"><div id="modalBody"></div><div class="actions" id="modalActions"></div></div></div>
 
-<!-- 結果（前と後） -->
-<div id="modal" class="modal" hidden><div class="sheet glass-solid" role="dialog" aria-modal="true"><div id="modalBody"></div><div class="actions" id="modalActions"></div></div></div>
-
-<!-- データ -->
-<div id="data" class="drawer glass-solid" hidden>
+<div id="data" class="drawer panel rim" hidden>
   <button class="x" data-close="data" aria-label="閉じる">×</button>
   <div id="dataBody"></div>
 </div>
 
-<!-- 使い方 -->
-<div id="help" class="modal" hidden><div class="sheet glass-solid">
+<div id="help" class="modal" hidden><div class="sheet panel rim">
   <h2>使い方（3つだけ）</h2>
   <ol class="steps">
     <li><b>祭りをえらぶ</b><span>上の「やっさ祭り」「神明市」「ふだんの休日」から1つ。</span></li>
     <li><b>▶ を押して時間を進める</b><span>道の色と高さが混み具合です。<em class="c1">緑</em>はすいている、<em class="c3">オレンジ</em>はこんでいる、<em class="c4">赤</em>は危険。</span></li>
-    <li><b>道具で対策をして、比べる</b><span>「警備員を置く」を押してから地図の道をクリック。「対策の前と後を比べる」で効き目が数字で出ます。迷ったら「おまかせ提案」。</span></li>
+    <li><b>対策を置いて、比べる</b><span>「おすすめの置き場所」を押すと、どこに何を置けばよいか理由つきで出ます。自分で置くときは道具を選んで道をクリック。終わったら「地図を動かす」か「おわる」。</span></li>
   </ol>
-  <p class="muted">地図の動かし方：ドラッグで移動、右ドラッグ（またはShift＋ドラッグ）で回す・傾ける、ホイールで近づく。キーボードの矢印・W A S Dでも動きます。</p>
-  <div class="actions"><button class="primary" data-close="help">はじめる</button></div>
+  <p class="muted">地図の動かし方：ドラッグで移動、右ドラッグ（または Shift＋ドラッグ）で回す・傾ける、ホイールで近づく。キーボードの矢印・W A S D・Q E・R F でも動きます。</p>
+  <div class="actions"><button class="primary rim rim-strong" data-close="help">はじめる</button></div>
 </div></div>
 
-<div id="loading"><b>三原の街を読み込んでいます…</b><small>建物 約2万4千棟・道 約5千区間</small></div>
+<div id="loading"><div class="orb big"></div><b>三原の街を読み込んでいます</b><small>建物 約2万4千棟・道 約5千区間</small></div>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

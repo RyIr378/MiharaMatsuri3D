@@ -38,8 +38,14 @@ function runAll(p, label) {
   return { summary: s.summary(), series: s.series };
 }
 // ---------------------------------------------------------------- おまかせ提案
+let baseCache = null;   // the run without measures, reused while scenario and visitor count stay the same
+function baseline(label) {
+  const key = `${sc.id}|${sc.total.value}`;
+  if (!baseCache || baseCache.key !== key) baseCache = { key, run: runAll({ guards: [], arrows: [], closed: [] }, label) };
+  return baseCache.run;
+}
 function propose() {
-  const base = runAll({ guards: [], arrows: [], closed: [] }, '対策なしで計算中');
+  const base = baseline('対策なしで計算中');
   const proposal = planFromBaseline(S.net, sc, base.summary);
   const after = runAll(proposal, '提案ありで計算中');
   postMessage({ type: 'proposal', plan: proposal, before: base, after });
@@ -64,8 +70,9 @@ onmessage = async (ev) => {
     let last = 0; while (sim.t < m.t) { sim.step(); const f = (sim.t - sc.start) / Math.max(1, m.t - sc.start); if (f - last > 0.05) { last = f; postMessage({ type: 'progress', label: 'その時刻まで進めています', f }); } }
     postMessage({ type: 'progress', f: 1 }); frame();
   } else if (m.type === 'compare') {
-    const before = runAll(m.before || { guards: [], arrows: [], closed: [] }, '対策なしで計算中');
+    const before = m.before ? runAll(m.before, '対策なしで計算中') : baseline('対策なしで計算中');
     const after = runAll(m.after || plan, '対策ありで計算中');
     postMessage({ type: 'compare', before, after });
   } else if (m.type === 'propose') propose();
+  else if (m.type === 'suggest') { const base = baseline('どこが混むか計算中'); postMessage({ type: 'progress', f: 1 }); postMessage({ type: 'suggest', plan: planFromBaseline(S.net, sc, base.summary), before: base }); }
 };

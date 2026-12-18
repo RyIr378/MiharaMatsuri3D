@@ -8,8 +8,8 @@ const { chromium } = require('playwright');
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
 const OUT = process.argv[2] || path.join(ROOT, 'docs/screens'); fs.mkdirSync(OUT, { recursive: true });
 const steps = process.argv.slice(3);
-const srv = spawn(path.join(ROOT, 'bin/linux-amd64'), ['-port', '8791', '-noopen'], { cwd: ROOT, stdio: 'ignore' });
-const url = 'http://localhost:8791/';
+const srv = spawn(path.join(ROOT, 'bin/linux-amd64'), ['-port', process.env.PORT || '8791', '-noopen'], { cwd: ROOT, stdio: 'ignore' });
+const url = `http://localhost:${process.env.PORT || 8791}/`;
 for (let i = 0; i < 50; i++) { try { if ((await fetch(url)).ok) break; } catch {} await new Promise((r) => setTimeout(r, 200)); }
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
