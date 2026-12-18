@@ -18,6 +18,7 @@
   </div>
   <nav id="scenes" class="seg glass rim" aria-label="祭りをえらぶ"><i class="ind"></i></nav>
   <div class="topright">
+    <div id="mode" class="seg glass rim" aria-label="表示"><i class="ind"></i><button data-mode="3d" class="on">3D</button><button data-mode="2d">2D</button></div>
     <button id="compass" class="round glass rim" title="北を上にする" aria-label="北を上にする"><svg viewBox="0 0 30 30"><path d="M15 3 20 16 15 14 10 16Z" fill="#e5484d"/><path d="M15 27 20 14 15 16 10 14Z" fill="currentColor" opacity=".55"/></svg><span>北</span></button>
     <button id="btnData" class="pill glass rim">データ</button>
     <button id="btnHelp" class="pill glass rim">使い方</button>
@@ -28,6 +29,7 @@
 <div id="leftcol" class="enter from-left" style="--d:1">
   <aside id="left" class="panel rim">
     <h2>いまの混み具合</h2>
+    <div class="scale"><div class="bar"></div><div class="ticks"><span style="left:0">0</span><span style="left:20%">1</span><span style="left:40%">2</span><span style="left:70%">3.5</span><span style="left:100%">5人/㎡</span></div></div>
     <ul id="legend" class="legend"></ul>
     <div class="stats">
       <div><span>会場にいる人</span><b><em id="stPeople">0</em><small>人</small></b></div>
@@ -44,6 +46,15 @@
   </div>
 </div>
 
+<!-- 見る向き：回す・傾ける・くるくる -->
+<div id="viewpad" class="enter from-right" style="--d:2" aria-label="見る向き">
+  <button class="vp glass rim" data-vp="left" title="左に回す（押し続けると回り続けます）" aria-label="左に回す"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <button class="vp glass rim" data-vp="right" title="右に回す（押し続けると回り続けます）" aria-label="右に回す"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v4.5h-4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <button class="vp glass rim" data-vp="up" title="上から見る方へ傾ける" aria-label="上から見る方へ"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <button class="vp glass rim" data-vp="down" title="横から見る方へ傾ける" aria-label="横から見る方へ"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <button class="vp vp-spin glass rim" data-vp="spin" title="地図をゆっくり回し続ける" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 1-7.4 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M2.5 5.5 4.6 9l3.6-1.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>くるくる</span></button>
+</div>
+
 <!-- 右：道具箱 -->
 <div id="rightcol" class="enter from-right" style="--d:2">
   <div class="dock panel rim">
@@ -57,9 +68,9 @@
     <div class="row2"><button id="btnUndo" class="small">ひとつ戻す</button><button id="btnClear" class="small">ぜんぶ消す</button></div>
     <p id="planCount" class="muted">まだ何も置いていません</p>
   </div>
-  <button id="btnSuggest" class="secondary rim">おすすめの置き場所</button>
   <button id="btnPropose" class="primary rim rim-strong">おまかせ提案</button>
-  <button id="btnCompare" class="secondary rim">対策の前と後を比べる</button>
+  <button id="btnSuggest" class="secondary rim">おすすめの置き場所</button>
+  <div class="row2b"><button id="btnLearn" class="secondary rim">学習して<br>最適化</button><button id="btnCompare" class="secondary rim">前と後を<br>比べる</button></div>
 </div>
 
 <!-- おすすめ -->
@@ -69,6 +80,31 @@
   <p class="muted" id="sugNote">対策なしで1回計算して、危なくなった所から順に並べています。地図の半透明の見本を押しても置けます。</p>
   <ol id="sugList" class="sug"></ol>
   <div class="actions"><button class="plain" data-close="suggest">閉じる</button><button id="sugAll" class="primary rim rim-strong">ぜんぶ置く</button></div>
+</aside>
+
+<!-- この場所のデータ -->
+<aside id="inspect" class="sheet-side panel rim" hidden>
+  <button class="x" data-close="inspect" aria-label="閉じる">×</button>
+  <div id="inspBody"></div>
+</aside>
+
+<!-- 学習して最適化 -->
+<aside id="learn" class="sheet-side panel rim" hidden>
+  <button class="x" data-close="learn" aria-label="閉じる">×</button>
+  <h2>学習して最適化</h2>
+  <p class="muted">計算を何十回もくり返して、警備員の位置と役割（流れの整理・せき止め・迂回の案内）や開放する道を少しずつ変え、危険が減った案だけを残していきます。待たせる時間や遠回りが増えすぎる案は、点が悪くなります。結果はこのパソコンに保存され、次は続きから学習します。</p>
+  <div class="lrow"><span>使える警備員</span><b id="lgN">10人</b></div>
+  <input id="lgGuards" type="range" min="2" max="20" step="1" value="10" aria-label="使える警備員の人数">
+  <div class="lrow"><span>くり返す回数</span><div class="seg2" id="lgIters"><button data-n="20">20回</button><button data-n="40" class="on">40回</button><button data-n="80">80回</button></div></div>
+  <div class="actions" style="justify-content:stretch"><button id="lgStart" class="primary rim rim-strong" style="flex:1">学習を始める</button></div>
+  <div id="lgLive" hidden>
+    <div class="lgstat"><div><span>いちばん良い案</span><b id="lgBest">—</b></div><div><span>くり返し</span><b id="lgIter">0</b></div><div><span>1回の計算</span><b id="lgTime">—</b></div></div>
+    <svg id="lgChart" class="lgchart" viewBox="0 0 340 120" preserveAspectRatio="none"></svg>
+    <ol id="lgLog" class="lglog"></ol>
+    <div class="actions"><button id="lgUse" class="plain">この案を地図に置く</button><button id="lgCheck" class="plain">効果を確かめる</button></div>
+    <div id="lgVal"></div>
+  </div>
+  <p class="muted" id="lgSaved"></p>
 </aside>
 
 <!-- 下：時間 -->
@@ -87,7 +123,7 @@
 </footer>
 
 <div id="credit">地図・航空写真・標高：国土地理院　人口：総務省統計局　人流：国土交通省　通行量：三原市</div>
-<div id="hint" class="hint" hidden><span id="hintText"></span><button id="hintEnd">おわる</button></div>
+<div id="hint" class="hint" hidden><div id="roles" class="roles" hidden><button data-role="flow"><i class="r-flow"></i>流れの整理</button><button data-role="hold"><i class="r-hold"></i>せき止め</button><button data-role="guide"><i class="r-guide"></i>迂回の案内</button></div><span id="hintText"></span><button id="hintEnd">おわる</button></div>
 <div id="toast" class="toast" hidden></div>
 <div id="progress" class="progress panel rim" hidden><div class="orb"></div><b id="progLabel">計算中</b><div class="bar"><i id="progBar"></i></div></div>
 
@@ -103,9 +139,9 @@
   <ol class="steps">
     <li><b>祭りをえらぶ</b><span>上の「やっさ祭り」「神明市」「ふだんの休日」から1つ。</span></li>
     <li><b>▶ を押して時間を進める</b><span>道の色と高さが混み具合です。<em class="c1">緑</em>はすいている、<em class="c3">オレンジ</em>はこんでいる、<em class="c4">赤</em>は危険。</span></li>
-    <li><b>対策を置いて、比べる</b><span>「おすすめの置き場所」を押すと、どこに何を置けばよいか理由つきで出ます。自分で置くときは道具を選んで道をクリック。終わったら「地図を動かす」か「おわる」。</span></li>
+    <li><b>対策を置いて、比べる</b><span>「おすすめの置き場所」を押すと、どこに何を置けばよいか理由つきで出ます。自分で置くときは道具を選んで道をクリック。警備員は上の帯で役割（流れの整理・せき止め・迂回の案内）を選べます。終わったら「地図を動かす」か「おわる」。</span></li>
   </ol>
-  <p class="muted">地図の動かし方：ドラッグで移動、右ドラッグ（または Shift＋ドラッグ）で回す・傾ける、ホイールで近づく。キーボードの矢印・W A S D・Q E・R F でも動きます。</p>
+  <p class="muted">地図の動かし方：ドラッグで移動、ホイールで近づく。道具箱の左のボタンで回す（↺ ↻）・傾ける（∧ ∨）、「くるくる」で回し続けます。右ドラッグ・2本指の横スワイプ・キーボード（矢印、W A S D、Q E、R F）でも動きます。上の「2D」で真上からの地図になります。道をクリックすると、その場所のデータが出ます。</p>
   <div class="actions"><button class="primary rim rim-strong" data-close="help">はじめる</button></div>
 </div></div>
 

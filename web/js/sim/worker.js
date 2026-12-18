@@ -1,9 +1,17 @@
-// Web Worker: owns the simulation. Messages in: init, load, play, pause, seek, compare, propose. Out: ready, frame, progress, result.
-import { Sim, P, DANGER } from './core.js';
+// Web Worker: owns the simulation.
+// Messages in:  init, load, play, pause, seek, compare, propose, suggest, plan, total, speed, restart,
+//               inspect {edge}, learn {guards, iters, start}, learn-stop, validate {plan, seeds}.
+// Messages out: ready, frame, progress, result, compare, proposal, suggest,
+//               inspect {edge, t, data}, learn-progress, learn-done, validate.
+import { Sim, P } from './core.js';
 import { buildScenarios } from './scenarios.js';
 import { planFromBaseline } from './propose.js';
+import { inspectEdge, placeNamer } from './inspect.js';
+import { learn, validatePlan, DEFAULT_SEED, EMPTY, LEARN_SEEDS } from './learn.js';
+import { HelperPool, parallelEvaluator, parallelRunner } from './pool.js';
 
-let S, sc, sim, plan = { guards: [], arrows: [], closed: [] }, playing = false, speed = 60, timer = 0, posBuf;
+let S, sc, sim, plan = { guards: [], arrows: [], closed: [] }, playing = false, speed = 60, timer = 0, posBuf, labels = [], placeName = () => '';
+let city = null, pool;   // helper workers for learning and validation, started on first use
 
 function scenarioInfo(s) {
   const { net } = S;
@@ -32,17 +40,19 @@ function loop() {
   if (sim.t >= sc.end) { playing = false; postMessage({ type: 'result', which: 'play', summary: sim.summary(), series: sim.series }); return; }
   timer = setTimeout(loop, Math.max(0, 100 - (performance.now() - t0)));
 }
-function runAll(p, label) {
-  const s = new Sim(S.net, sc, p); let last = 0;
-  while (s.t < sc.end) { s.step(); const f = (s.t - sc.start) / (sc.end - sc.start); if (f - last > 0.04) { last = f; postMessage({ type: 'progress', label, f }); } }
+function runAll(p, label, f0 = 0, f1 = 1) {
+  const s = new Sim(S.net, sc, p, { history: false }); let last = 0;
+  while (s.t < sc.end) { s.step(); const f = (s.t - sc.start) / (sc.end - sc.start); if (f - last > 0.04) { last = f; postMessage({ type: 'progress', label, f: f0 + (f1 - f0) * f }); } }
   return { summary: s.summary(), series: s.series };
 }
 // ---------------------------------------------------------------- おまかせ提案
-let baseCache = null;   // the run without measures, reused while scenario and visitor count stay the same
-function baseline(label) {
-  const key = `${sc.id}|${sc.total.value}`;
-  if (!baseCache || baseCache.key !== key) baseCache = { key, run: runAll({ guards: [], arrows: [], closed: [] }, label) };
-  return baseCache.run;
+// runs without measures, per scenario, visitor count and random seed (the default seed is the usual run)
+const runCache = new Map();
+const runKey = (seed) => `${sc.id}|${sc.total.value}|${seed}`;
+function baseline(label, f0, f1) {
+  const k = runKey(DEFAULT_SEED);
+  if (!runCache.has(k)) runCache.set(k, runAll(EMPTY(), label, f0, f1));
+  return runCache.get(k);
 }
 function propose() {
   const base = baseline('対策なしで計算中');
@@ -51,16 +61,60 @@ function propose() {
   postMessage({ type: 'proposal', plan: proposal, before: base, after });
 }
 
+// ---------------------------------------------------------------- 学習・効果の確認（時間がかかるので、合間にほかのメッセージに答える）
+// one learning session and one validation at a time; both give way to other messages between short steps.
+// cancel: 'load' / 'total' (the scenario changed: the results would belong to another setting) or 'again' (a new request).
+let learnJob = null, valJob = null;
+function helpers() {
+  if (pool === undefined) {
+    const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 2;
+    pool = cores >= 3 ? HelperPool.create(city, LEARN_SEEDS.length - 1) : null;   // one helper per extra seed
+  }
+  return pool && !pool.broken ? pool : null;
+}
+function cancelJobs(why) { for (const j of [learnJob, valJob]) if (j) { j.stop = true; j.cancelled = why; } learnJob = valJob = null; }
+async function startLearn(m) {
+  if (learnJob) { learnJob.stop = true; learnJob.cancelled = 'again'; }
+  const me = learnJob = { stop: false, cancelled: null };
+  const label = '学習の準備をしています';
+  const base = baseline(label, 0, 0.5);
+  postMessage({ type: 'progress', label, f: 0.5 });
+  const res = await learn({
+    net: S.net, sc, labels, baseRun: base, start: m.start || null, maxGuards: m.guards ?? 10, iters: m.iters ?? 40,
+    evaluator: parallelEvaluator(S.net, sc, helpers()),
+    onPrep: (f) => { if (!me.cancelled) postMessage({ type: 'progress', label, f: 0.5 + 0.5 * f }); },
+    onProgress: (p) => { if (!me.cancelled) postMessage({ type: 'learn-progress', ...p }); },
+    shouldStop: () => me.stop,
+  });
+  if (learnJob === me) learnJob = null;
+  if (me.cancelled === 'again') return;               // a newer session has taken over
+  // cancelled: true when the scenario or the number of visitors changed meanwhile (do not save this result)
+  postMessage({ type: 'learn-done', ...res, ...(me.cancelled ? { cancelled: true } : {}) });
+}
+async function startValidate(m) {
+  if (valJob) { valJob.stop = true; valJob.cancelled = 'again'; }
+  const me = valJob = { stop: false, cancelled: null };
+  const label = '効果を確かめています';
+  postMessage({ type: 'progress', label, f: 0 });
+  const r = await validatePlan({ net: S.net, sc, plan: m.plan || plan, seeds: m.seeds ?? 4, cache: runCache, runner: parallelRunner(S.net, sc, helpers()),
+    onProgress: (f) => { if (!me.cancelled) postMessage({ type: 'progress', label, f }); }, shouldStop: () => me.stop });
+  if (valJob === me) valJob = null;
+  if (me.cancelled || !r) return;
+  postMessage({ type: 'progress', f: 1 });
+  postMessage({ type: 'validate', ...r });
+}
+
 onmessage = async (ev) => {
   const m = ev.data;
   if (m.type === 'init') {
-    S = buildScenarios(m.city);
+    S = buildScenarios(m.city); city = { graph: m.city.graph, water: m.city.water, pop250: m.city.pop250, counts: m.city.counts }; labels = m.city.labels || []; placeName = placeNamer(labels);
     postMessage({ type: 'ready', scenarios: S.list.map(scenarioInfo), P, counts: S.list[0].counts });
   } else if (m.type === 'load') {
+    if (!sc || sc.id !== m.id || (m.total && m.total !== sc.total.value)) cancelJobs('load');
     playing = false; clearTimeout(timer); sc = S.list.find((s) => s.id === m.id); if (m.total) sc.total.value = m.total;
     if (m.plan) plan = m.plan; fresh(); frame();
   } else if (m.type === 'plan') { plan = m.plan; if (sim) { sim.applyPlan(plan); } }
-  else if (m.type === 'total') { sc.total.value = m.total; }
+  else if (m.type === 'total') { if (sc.total.value !== m.total) cancelJobs('total'); sc.total.value = m.total; }
   else if (m.type === 'play') { speed = m.speed || speed; if (!playing) { if (sim.t >= sc.end) fresh(); playing = true; loop(); } }
   else if (m.type === 'speed') { speed = m.speed; }
   else if (m.type === 'pause') { playing = false; clearTimeout(timer); }
@@ -75,4 +129,9 @@ onmessage = async (ev) => {
     postMessage({ type: 'compare', before, after });
   } else if (m.type === 'propose') propose();
   else if (m.type === 'suggest') { const base = baseline('どこが混むか計算中'); postMessage({ type: 'progress', f: 1 }); postMessage({ type: 'suggest', plan: planFromBaseline(S.net, sc, base.summary), before: base }); }
+  // この場所のデータ: answered from the live simulation, playing or paused
+  else if (m.type === 'inspect') postMessage({ type: 'inspect', edge: m.edge, t: sim ? sim.t : null, data: sim ? inspectEdge(sim, m.edge, placeName) : null });
+  else if (m.type === 'learn') { if (sc) startLearn(m); }
+  else if (m.type === 'learn-stop') { if (learnJob) learnJob.stop = true; }
+  else if (m.type === 'validate') { if (sc) startValidate(m); }
 };

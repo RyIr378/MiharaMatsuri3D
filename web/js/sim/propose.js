@@ -1,13 +1,19 @@
-// おまかせ提案: from a run without measures, place guards at the places that got dangerous and spread the way
-// home over a second route (one-way towards the station only while people go home).
+// おまかせ提案: from a run without measures, put a guide (迂回の案内) at the junction next to each place that got
+// dangerous, spread the way home over a second route (one-way towards the station only while people go home),
+// and put a guide where that route starts, so that people hear about it.
+// (Tried on やっさ祭り: guides at the junctions did better than guards on the crowded street itself, and adding
+// 流れの整理 guards there as well made it worse: the viewers they move on stand somewhere else.)
 import { DANGER } from './core.js';
 
 export function planFromBaseline(net, sc, base, maxGuards = 10) {
-  const guards = [];
+  const guards = [], deg = (u) => net.out[u].length / 2;
   for (const h of base.hot) {
     if (h.peak < DANGER - 0.5 && h.over < 120) continue;
     if (guards.some((g) => Math.hypot(g.x - h.x, g.y - h.y) < 60)) continue;
-    guards.push({ x: h.x, y: h.y, why: `対策なしだと ${h.peak} 人/㎡ まで混む` }); if (guards.length >= maxGuards) break;
+    // the end of the street where more streets meet: that is where people can still choose another way
+    const e = h.edge, u = deg(net.ea[e]) >= deg(net.eb[e]) ? net.ea[e] : net.eb[e];
+    guards.push({ x: net.nx[u] * 0.85 + h.x * 0.15, y: net.ny[u] * 0.85 + h.y * 0.15, role: 'guide', edge: e, why: `対策なしだと ${h.peak} 人/㎡ まで混む通りの手前で、すいている道へ案内する` });
+    if (guards.length >= maxGuards - 1) break;
   }
   const arrows = [];
   const station = sc.dests.findIndex((d) => d.kind === 'station');
@@ -30,6 +36,8 @@ export function planFromBaseline(net, sc, base, maxGuards = 10) {
       const e = prev[v], u = net.ea[e] === v ? net.eb[e] : net.ea[e];
       arrows.push([e, net.eb[e] === v ? 1 : -1, egress ? egress[0] : null, null]); v = u;
     }
+    // the arrows were collected from the station backwards: the last one is where the way home starts
+    if (arrows.length && guards.length < maxGuards) { const e = arrows[arrows.length - 1][0]; guards.push({ x: net.mx[e], y: net.my[e], role: 'guide', why: '帰り道の矢印の入口で、駅への道順を案内する' }); }
   }
   // 歩道しか使えない広い道で混むなら、車を止めて道全体を開放する（警察と相談して決める交通規制）
   const open = new Set();
