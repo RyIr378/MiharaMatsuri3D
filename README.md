@@ -1,1 +1,0 @@
-# MiharaMatsuri3D
